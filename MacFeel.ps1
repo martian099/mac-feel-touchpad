@@ -192,9 +192,15 @@ function Invoke-Apply {
     $fit = Get-Content $FitFile -Raw | ConvertFrom-Json
     Write-Host ("Calculated {0}: Mac {1}, tracking speed {2}, expected difference about {3}%." -f $fit.created, $fit.mac_model, $fit.mac_scaling, $fit.predicted_difference_pct)
     Write-Host 'Your original settings are saved the first time you apply, so you can always undo.'
+    $honor = (Get-ItemProperty $TpKey -ErrorAction SilentlyContinue).HonorMouseAccelSetting
+    if ($honor -eq 1) {
+        Write-Host 'Note: the hidden setting HonorMouseAccelSetting is 1, so the touchpad may ignore the curve.' -ForegroundColor Yellow
+        Write-Host 'Applying will also set it back to 0 (the Windows default).' -ForegroundColor Yellow
+    }
     $a = Read-Host 'Type Y to apply'
     if ($a -notmatch '^[Yy]') { Write-Host 'Not applied.'; return }
-    & (Join-Path $Root 'Set-TouchpadCurve.ps1') -FromFit $FitFile
+    if ($honor -eq 1) { & (Join-Path $Root 'Set-TouchpadCurve.ps1') -FromFit $FitFile -HonorMouseAccel 0 }
+    else { & (Join-Path $Root 'Set-TouchpadCurve.ps1') -FromFit $FitFile }
     Invoke-SignOutPrompt
 }
 

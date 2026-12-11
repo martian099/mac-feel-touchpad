@@ -49,6 +49,35 @@ It was developed and tested on a Microsoft Surface Pro 11 (Windows on ARM). It i
 on any Windows laptop with a precision touchpad, but other laptops have not been tested yet.
 Please open an issue to say how it went on yours.
 
+## Two Windows settings this relies on
+
+Windows has one acceleration curve, stored in the registry. The tool changes that curve. Two other
+settings decide whether your touchpad actually uses it. Both are on the right value by default, and
+the menu's **Check** step tests them, but it helps to know what they are.
+
+**1. "Enhance pointer precision"** (Control Panel → Mouse → Pointer Options). This is Windows'
+name for pointer acceleration. When it is on, Windows uses the acceleration curve. It is on by
+default. Leave it on. (The tool turns it on when it applies a curve.)
+
+**2. "Honor mouse acceleration setting"** (`HonorMouseAccelSetting`). This is a hidden touchpad
+setting with no switch in Settings. It decides whether the touchpad follows setting 1:
+
+- **0 (the default):** the touchpad *always* uses acceleration, whatever setting 1 says. So the
+  touchpad always uses the curve. This is what the tool expects.
+- **1:** the touchpad follows setting 1. Some online guides tell people to set this to 1 and turn
+  off "Enhance pointer precision" to remove touchpad acceleration. If you did that, the touchpad
+  ignores the curve, and this tool has no effect.
+
+Many guides also say Windows touchpads ignore the mouse acceleration curve completely. That is not
+what we found: with the default value 0, the touchpad clearly follows the curve. (A test with an
+extreme curve made the cursor dramatically faster.)
+
+If Check says this setting is 1, set it back to 0, then sign out and back in:
+
+```
+.\Set-TouchpadCurve.ps1 -HonorMouseAccel 0
+```
+
 ## How to use it
 
 ### 1. Download
@@ -180,7 +209,9 @@ it as a precision touchpad, it should, but this has not been tested.
   one finger, and include slow and fast strokes.
 - **"uv is not installed"**: run Check (menu option 1) and type `Y` to install it. If it still
   fails, close the window and start `Start-MacFeel.cmd` again.
-- **Nothing changed after Apply**: you need to sign out and sign back in.
+- **Nothing changed after Apply**: you need to sign out and sign back in. If it still feels the
+  same, run Check: the hidden setting `HonorMouseAccelSetting` may be 1 (see "Two Windows settings
+  this relies on").
 - **The chart's red line is far from black**: record twice more (delete old recordings first if you
   changed the cursor speed) and calculate again.
 
