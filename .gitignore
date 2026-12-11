@@ -1,0 +1,5 @@
+# Your own recordings, results and backup stay on your PC.
+recordings/
+backup-original.txt
+__pycache__/
+*.pyc
