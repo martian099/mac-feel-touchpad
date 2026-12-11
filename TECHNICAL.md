@@ -132,20 +132,39 @@ The target is the Mac gain, either in physical mm (`--match mm`) or scaled by
 (this screen's width / Mac screen width) (`--match screen`, the default). Screen-fraction matching
 was chosen after physical-mm matching felt jumpy and overshot on a smaller 13" screen.
 
-The new curve has 4 free points (8 numbers). Design:
+The new curve has 4 free points (8 numbers).
 
-1. Choose 4 finger speeds and put the points exactly on the Mac target there; coordinate descent
-   over the speeds.
-2. Let each point's X and Y move multiplicatively (coordinate descent, coarse then fine) to minimise
+**Steepness.** Matching the average gain is not enough. Define steepness as
+d log(cursor speed) / d log(finger speed). The Mac curve is smooth, and its steepness stays near
+1.3–2 at every speed: doubling finger speed makes the cursor about 4× faster. Windows' curve is
+4 straight pieces in (device speed, cursor speed). On a straight piece from (v1, Y1) with slope m,
+steepness is m·v / (Y1 + m(v − v1)): it starts high right after each bend and falls toward 1.
+For a chord of a v² curve spanning a speed ratio r, it starts at 1 + r and ends at 1 + 1/r. So a
+4-point curve that matches the Mac's gain over 3–400 mm/s has a sawtooth steepness, with spikes
+of about 4 just after the bends. Near a spike, a small change in finger speed makes the cursor
+shoot ahead. Users feel this as jumpiness. The first version of this tool matched the gain within
+10%, but it had a steepness spike of 4.1 at 100 mm/s, right where fast circles and medium moves
+happen.
 
-       RMS(log gain − log target) + w · RMS(log marginal gain − log target marginal gain)
+**Objective.** Each point's X and Y move multiplicatively (coordinate descent, coarse to fine),
+from 25 random starts on the Mac curve (fixed seed), to minimise
 
-   over 3–400 mm/s (log-spaced), where marginal gain = d(cursor speed)/d(finger speed) and w =
-   `--smooth` (default 1). The marginal-gain term discourages sudden jumps in the curve.
+    RMS(log gain − log target) + w · RMS(max(steepness − Mac steepness, 0))
 
-Typical result: about 10% RMS difference from the Mac over 3–400 mm/s. Windows' 4 linear
-segments cannot follow the smooth Mac curve exactly; very fast flicks (above about 300 mm/s) tend
-to be 15–20% short.
+The gain term covers 3–400 mm/s (log-spaced). The steepness term covers 10–300 mm/s, and
+w = `--smooth` (default 0.5). Only steepness *above* the Mac's is penalised: flatter spots feel
+calm, steeper spots feel jumpy.
+
+Trade-off on the test device (Surface Pro 11, Mac target at tracking speed 2.5):
+
+| `--smooth` | gain RMS difference | steepest spot (Mac: 2.0) | notes |
+|---|---|---|---|
+| 0 | 10% | 3.6 | closest average match |
+| 0.5 (default) | 13–16% | 3.2–3.3 | flicks above 300 mm/s about 20–35% short |
+| 1 | 28% | 2.5 | fast moves clearly slower than the Mac |
+
+No 4-point curve can match both the Mac's gain and its smoothness. 0.5 was chosen by feel on the
+test device.
 
 ## 6. Results on the test device
 
@@ -162,15 +181,23 @@ after applying the curve (gain = screen mm per finger mm):
 | 200 | 7.80 | 6.74 | 8.82 |
 | 300 | 11.6 | 7.80 | 9.27 |
 
-"Before" was a lightly tuned curve (the slowest gain lowered to 1.0).
+"Before" was a lightly tuned curve (the slowest gain lowered to 1.0). "After" is the first
+version of the design (no steepness term). It matched the gain well but felt jumpier than the Mac,
+which led to the steepness term above. The test device now uses a `--smooth 0.5` curve.
 
-Two other findings:
+Other findings:
 
 - Touchpad firmware ignores movements under about 0.5 mm (Microsoft's certification limit for
   stationary jitter). A lower gain at slow speed made tiny movements register better, presumably
   because the finger travels further for the same cursor distance.
 - At 60 Hz, fast cursor movement looked jumpy because the cursor moves tens of mm between frames.
-  At 120 Hz it was smooth. This is a display effect, not the curve.
+  At 120 Hz it was smooth. This is a display effect, not the curve. The display was later found
+  back at 60 Hz (reported by `Win32_VideoController.CurrentRefreshRate`), so check it again if
+  things feel jumpy. "Dynamic" refresh rate may stay at 60 Hz for normal cursor movement.
+- In about 20% of touchpad reports the logged cursor position did not change, even at speeds
+  where it should move tens of pixels. The next report did not show a matching catch-up. This may
+  be an artefact of reading `GetCursorPos` while handling `WM_INPUT`, so it is not used anywhere.
+  Open question.
 
 ## Limits and open questions
 

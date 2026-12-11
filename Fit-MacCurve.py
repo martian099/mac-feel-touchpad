@@ -219,16 +219,26 @@ def fit_ab(bins) -> tuple[float, float, float]:
     return best
 
 
-def design(a: float, b: float, target, vlo: float, vhi: float, smooth: float):
-    """Choose 4 curve points so the predicted gain matches the Mac target."""
-    grid = np.geomspace(vlo * 0.5, vhi * 1.5, 80)
-    vs = np.geomspace(vlo, vhi, 200)
-    tgt = target(vs)
-    tgt_marg = np.gradient(tgt * vs, vs)  # marginal gain: d(cursor speed)/d(finger speed)
+def steepness(gain: np.ndarray, vs: np.ndarray) -> np.ndarray:
+    """d log(cursor speed) / d log(finger speed). The Mac stays near 2 at every speed.
 
-    def points(sel):
-        v = np.array(sel)
-        return np.concatenate([[0], a * v]), np.concatenate([[0], target(v) * a * v / b])
+    Windows' curve is 4 straight pieces, so its steepness jumps at each bend. Where it is much
+    higher than the Mac's, a small change in finger speed makes the cursor shoot ahead (feels jumpy).
+    """
+    return np.gradient(np.log(gain * vs), np.log(vs))
+
+
+def design(a: float, b: float, target, vlo: float, vhi: float, smooth: float, restarts: int = 25):
+    """Choose 4 curve points so the predicted gain matches the Mac target without steep spots.
+
+    Minimises RMS(log gain error) + smooth * RMS(steepness above the Mac's), over vlo-vhi mm/s
+    (steepness only over 10-300 mm/s, where most movement happens). Random restarts with a fixed
+    seed, then multiplicative coordinate descent on each point's X and Y.
+    """
+    vs = np.geomspace(vlo, vhi, 300)
+    tgt = target(vs)
+    tgt_steep = steepness(tgt, vs)
+    band = (vs >= max(vlo, 10)) & (vs <= min(vhi, 300))
 
     def err_xy(X, Y):
         if np.any(np.diff(X) <= 0) or np.any(np.diff(Y) <= 0):
@@ -236,38 +246,43 @@ def design(a: float, b: float, target, vlo: float, vhi: float, smooth: float):
         pred = b * win_shape(a * vs, X, Y)
         e = float(np.sqrt(np.mean((np.log(pred) - np.log(tgt)) ** 2)))
         if smooth > 0:
-            marg = np.gradient(pred * vs, vs)
-            e += smooth * float(np.sqrt(np.mean((np.log(np.maximum(marg, 1e-6)) - np.log(tgt_marg)) ** 2)))
+            excess = np.maximum(steepness(pred, vs) - tgt_steep, 0)[band]
+            e += smooth * float(np.sqrt(np.mean(excess ** 2)))
         return e
 
-    # Pass 1: put the 4 points exactly on the Mac curve and choose the best finger speeds for them.
-    sel = [vlo * 2, math.sqrt(vlo * vhi) / 2, math.sqrt(vlo * vhi) * 2, vhi]
-    for _ in range(6):
-        for k in range(4):
-            cand = []
-            for g in grid:
-                trial = sel[:k] + [g] + sel[k + 1:]
-                ok = all(trial[i] < trial[i + 1] for i in range(3))
-                cand.append((err_xy(*points(trial)) if ok else 1e9, g))
-            sel[k] = min(cand)[1]
-    X, Y = points(sel)
+    def refine(X, Y):
+        for step in (np.geomspace(0.6, 1.6, 31), np.geomspace(0.9, 1.1, 21), np.geomspace(0.98, 1.02, 11)):
+            for _ in range(6):
+                for k in range(1, 5):
+                    for arr in ("Y", "X"):
+                        base = (X if arr == "X" else Y).copy()
+                        best_f, best_e = 1.0, err_xy(X, Y)
+                        for fct in step:
+                            trial = base.copy()
+                            trial[k] *= fct
+                            e = err_xy(trial, Y) if arr == "X" else err_xy(X, trial)
+                            if e < best_e:
+                                best_f, best_e = fct, e
+                        (X if arr == "X" else Y)[k] *= best_f
+        return X, Y
 
-    # Pass 2: let each point move off the Mac curve if that lowers the overall error.
-    for step in (np.geomspace(0.5, 2.0, 41), np.geomspace(0.5, 2.0, 41) ** 0.5):
-        for _ in range(4):
-            for k in range(1, 5):
-                for arr in ("Y", "X"):
-                    base = (X if arr == "X" else Y).copy()
-                    best_f, best_e = 1.0, err_xy(X, Y)
-                    for fct in step:
-                        trial = base.copy()
-                        trial[k] *= fct
-                        e = err_xy(trial, Y) if arr == "X" else err_xy(X, trial)
-                        if e < best_e:
-                            best_f, best_e = fct, e
-                    (X if arr == "X" else Y)[k] *= best_f
+    rng = np.random.default_rng(1)
+    best = None
+    for _ in range(restarts):
+        # Start with the 4 points on the Mac curve at random finger speeds, then refine.
+        v = np.sort(np.exp(rng.uniform(np.log(vlo * 1.3), np.log(vhi * 1.1), 4)))
+        if np.any(np.diff(np.log(v)) < 0.3):
+            continue
+        X = np.concatenate([[0], a * v])
+        Y = np.concatenate([[0], target(v) * a * v / b * rng.uniform(0.85, 1.15, 4)])
+        X, Y = refine(X, Y)
+        e = err_xy(X, Y)
+        if best is None or e < best[0]:
+            best = (e, X.copy(), Y.copy())
+    _, X, Y = best
     pred = b * win_shape(a * vs, X, Y)
-    return X, Y, float(np.sqrt(np.mean((np.log(pred) - np.log(tgt)) ** 2)))
+    rms = float(np.sqrt(np.mean((np.log(pred) - np.log(tgt)) ** 2)))
+    return X, Y, rms, float(steepness(pred, vs)[band].max()), float(tgt_steep[band].max())
 
 
 def main():
@@ -284,7 +299,9 @@ def main():
                          "mm: same physical cursor distance as on the Mac")
     ap.add_argument("--vmin", type=float, default=3, help="slowest finger speed to match (mm/s)")
     ap.add_argument("--vmax", type=float, default=400, help="fastest finger speed to match (mm/s)")
-    ap.add_argument("--smooth", type=float, default=1.0, help="weight for a smooth curve (0 = off)")
+    ap.add_argument("--smooth", type=float, default=0.5,
+                    help="how much to avoid steep (jumpy) spots, at some cost in accuracy. "
+                         "0 = closest average match, 0.5 = default, 1 = smoother still")
     ap.add_argument("--out", type=Path, help="save the result as JSON (for Set-TouchpadCurve.ps1 -FromFit)")
     args = ap.parse_args()
 
@@ -330,13 +347,15 @@ def main():
 
     scale = local_width_mm / mac_mm if args.match == "screen" else 1.0
     target = lambda v: scale * mac_gain(v, args.mac_scaling, mac_pt_per_mm)  # noqa: E731
-    Xn, Yn, derr = design(a, b, target, args.vmin, args.vmax, args.smooth)
+    print("\nDesigning the new curve (takes a minute)...")
+    Xn, Yn, derr, steep_new, steep_mac = design(a, b, target, args.vmin, args.vmax, args.smooth)
     mismatch_pct = 100 * (math.exp(derr) - 1)
 
     print(f"\nTarget: {name}, tracking speed {args.mac_scaling}, matched by "
           f"{'fraction of screen width (x %.3f)' % scale if args.match == 'screen' else 'physical distance'}")
     print(f"Predicted difference from the Mac: about {mismatch_pct:.0f}% on average "
-          f"({args.vmin:g}-{args.vmax:g} mm/s finger speed)\n")
+          f"({args.vmin:g}-{args.vmax:g} mm/s finger speed)")
+    print(f"Steepest spot: {steep_new:.1f} (Mac: {steep_mac:.1f}; higher feels jumpier; --smooth {args.smooth:g})\n")
     print(" finger speed   Mac      now (measured)   new curve (predicted)")
     bd0, X0, Y0, _ = fits[-1]
     meas = {float(v): (float(g), int(n)) for v, g, n in zip(bd0["v"], bd0["gain"], bd0["n"])}
@@ -364,7 +383,9 @@ def main():
             "mac_model": args.mac_model,
             "mac_scaling": args.mac_scaling,
             "match": args.match,
+            "smooth": args.smooth,
             "predicted_difference_pct": round(mismatch_pct, 1),
+            "max_steepness": round(steep_new, 2),
             "model_fit_error_pct": round(model_err_pct, 1),
             "recordings": [p.name for p in args.logs],
         }

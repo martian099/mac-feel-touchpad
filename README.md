@@ -175,7 +175,8 @@ The first time, this step downloads a few things and can take a minute. Then a *
 - **Red line**: your touchpad with the new curve.
 
 The closer red is to black, the better. The window also prints the expected difference, usually
-about 10%.
+10–15%. The red line does not hug the black one exactly on purpose: the tool gives up a little
+accuracy to avoid jumpy spots (see "Tips" below).
 
 ### 6. Apply (menu option 4)
 
@@ -200,17 +201,23 @@ Then sign out and back in.
 
 - **Fast movements look jumpy?** Check your screen's refresh rate (Settings → Display → Advanced
   display). At 60 Hz, a fast-moving cursor skips across the screen in big steps, even with a
-  perfect curve. MacBooks with ProMotion run at 120 Hz. If your laptop supports 120 Hz, try it.
-  It uses a bit more battery.
+  perfect curve. MacBooks with ProMotion run at 120 Hz. If your laptop supports 120 Hz, choose
+  **120 Hz**, not "Dynamic": Dynamic can stay at 60 Hz while you move the cursor. It uses a bit
+  more battery. Check again now and then; Windows can switch it back.
+- **Why not copy the Mac exactly?** Windows only allows a curve made of 4 straight pieces. The
+  Mac's curve is smooth. A straight-piece curve that copies the Mac's speeds as closely as possible
+  gets steep just after each bend. There, a small change in finger speed makes the cursor shoot
+  ahead, which feels jumpy. So the tool accepts a slightly bigger difference (10–15% instead of
+  about 10%) to keep those steep spots smaller. Technical readers can change this with `--smooth`
+  (see [TECHNICAL.md](TECHNICAL.md)).
 - **It also affects an external mouse.** Windows uses one acceleration curve for both the touchpad
   and the mouse (when "Enhance pointer precision" is on, which is the default). Keep "Enhance
   pointer precision" on: the tool needs it. If you use a mouse a lot and dislike the change, this
   tool may not suit you, or you can undo it while you use the mouse.
 - **Changed the touchpad cursor speed?** Delete the recordings (menu option 6), then record,
   calculate and apply again.
-- **It will not be 100% identical.** Windows only allows a curve made of 4 straight pieces, while
-  the Mac's curve is smooth. Expect about 10% difference on average. Very fast flicks may still
-  feel a little shorter than on the Mac.
+- **It will not be 100% identical.** Expect 10–15% difference on average. Very fast flicks will
+  feel shorter than on the Mac (about 20–30%).
 - **Tiny movements.** Most touchpads ignore finger movements smaller than about half a millimetre
   (to filter out noise). A Mac-like curve, which is gentle at slow speeds, usually makes small
   precise movements easier, not harder.
