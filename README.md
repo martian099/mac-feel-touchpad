@@ -72,6 +72,42 @@ Many guides also say Windows touchpads ignore the mouse acceleration curve compl
 what we found: with the default value 0, the touchpad clearly follows the curve. (A test with an
 extreme curve made the cursor dramatically faster.)
 
+### Quick test: does your touchpad follow the curve?
+
+This takes about two minutes. It sets a deliberately extreme curve, so you can feel whether the
+touchpad uses it, and then puts everything back.
+
+1. Open the `mac-feel-touchpad` folder in File Explorer. Click the address bar, type `powershell`,
+   and press Enter. A PowerShell window opens in that folder.
+2. Paste this and press Enter:
+
+   ```
+   powershell -ExecutionPolicy Bypass -File .\Set-TouchpadCurve.ps1 -Gain 10,10,10,10
+   ```
+
+   (Your current settings are saved to `backup-original.txt` first, if this is your first change.)
+3. Sign out of Windows and sign back in.
+4. Move your finger on the touchpad. **If the cursor is now much faster, especially on small, slow
+   movements, your touchpad follows the curve** and this tool will work. If nothing changed, run
+   Check in the menu: `HonorMouseAccelSetting` is probably 1.
+
+**Roll back** (do this right after the test):
+
+1. Open PowerShell in the folder again (step 1 above). The fast cursor is still usable; if it is
+   too hard, press the Windows key, type `powershell`, and press Enter, then type
+   `cd ` followed by the folder path.
+2. Paste this and press Enter:
+
+   ```
+   powershell -ExecutionPolicy Bypass -File .\Set-TouchpadCurve.ps1 -RestoreBackup
+   ```
+
+   This puts back exactly what you had before you first used the tool. If you had already applied
+   a Mac-like curve and want that back instead, use
+   `-FromFit recordings\latest-fit.json` instead of `-RestoreBackup`.
+3. Sign out and sign back in. You can sign out without the touchpad: press **Ctrl+Alt+Delete**,
+   then choose **Sign out** with the arrow keys and Enter.
+
 If Check says this setting is 1, set it back to 0, then sign out and back in:
 
 ```
